@@ -1,0 +1,138 @@
+name: memorymesh
+
+x-app-environment: &app-environment
+  ENVIRONMENT: ${ENVIRONMENT:-local}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  LOG_FORMAT: ${LOG_FORMAT:-json}
+  # Compose uses service DNS names. Host-side DATABASE_URL/REDIS_URL in .env
+  # are for running uvicorn directly and must not leak into containers.
+  DATABASE_URL: ${MEMORYMESH_DATABASE_URL:-postgresql+asyncpg://${POSTGRES_USER:-memorymesh}:${POSTGRES_PASSWORD:-memorymesh}@postgres:5432/${POSTGRES_DB:-memorymesh}}
+  DB_APP_ROLE: ${DB_APP_ROLE:-memorymesh_app}
+  DB_POOL_SIZE: ${DB_POOL_SIZE:-20}
+  DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-20}
+  REDIS_URL: ${MEMORYMESH_REDIS_URL:-redis://redis:6379/0}
+  SECRET_KEY: ${SECRET_KEY:-change-me-to-a-long-random-string}
+  EXTRACTOR: ${EXTRACTOR:-fake}
+  EMBEDDER: ${EMBEDDER:-hashing}
+  CLASSIFIER: ${CLASSIFIER:-off}
+  LLM_API_KEY: ${LLM_API_KEY:-}
+  LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
+  LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
+  OTEL_ENABLED: ${OTEL_ENABLED:-false}
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4318/v1/traces}
+  METRICS_ENABLED: ${METRICS_ENABLED:-true}
+  QUERY_CACHE_TTL_SECONDS: ${QUERY_CACHE_TTL_SECONDS:-30}
+  USAGE_FLUSH_INTERVAL_SECONDS: ${USAGE_FLUSH_INTERVAL_SECONDS:-0.5}
+  RATE_LIMIT_REQUESTS: ${RATE_LIMIT_REQUESTS:-600}
+  RATE_LIMIT_WINDOW_SECONDS: ${RATE_LIMIT_WINDOW_SECONDS:-60}
+
+x-app: &app
+  build:
+    context: .
+  image: memorymesh:local
+  init: true
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-memorymesh}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-memorymesh}
+      POSTGRES_DB: ${POSTGRES_DB:-memorymesh}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-15432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-memorymesh} -d ${POSTGRES_DB:-memorymesh}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-16379}:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  migrate:
+    <<: *app
+    command: ["alembic", "upgrade", "head"]
+    environment: *app-environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  bootstrap:
+    <<: *app
+    # Local convenience only: creates a first API key and writes it to
+    # ./.memorymesh/api_key.json. The file is created root-owned so the
+    # non-root API process only has to read it.
+    user: "0:0"
+    command:
+      - sh
+      - -c
+      - >-
+        test -f /bootstrap/api_key.json ||
+        python -m app.cli create-key --name bootstrap --scopes read,write,admin
+        --output /bootstrap/api_key.json
+    environment: *app-environment
+    volumes:
+      - ./.memorymesh:/bootstrap
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: "no"
+
+  api:
+    <<: *app
+    environment: *app-environment
+    ports:
+      - "${API_PORT:-8000}:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  worker:
+    <<: *app
+    command: ["python", "-m", "app.worker"]
+    environment:
+      <<: *app-environment
+      WORKER_METRICS_BIND: 0.0.0.0
+      WORKER_METRICS_PORT: ${WORKER_METRICS_PORT:-9101}
+    ports:
+      - "${WORKER_METRICS_PORT:-9101}:9101"
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          python -c "import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/metrics' % os.environ.get('WORKER_METRICS_PORT','9101'), timeout=3)"
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  redisdata:

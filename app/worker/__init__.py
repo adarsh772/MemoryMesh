@@ -1,0 +1,1 @@
+"""Fact processing worker."""

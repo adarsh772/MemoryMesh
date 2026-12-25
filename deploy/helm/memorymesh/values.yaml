@@ -1,0 +1,126 @@
+# External Postgres 16 + pgvector and Redis 7 are required. This chart deploys
+# the API, worker, migrations, services, and optional ingress/monitoring.
+
+replicaCount: 2
+
+image:
+  repository: ghcr.io/your-org/memorymesh
+  tag: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  annotations: {}
+  name: ""
+
+podAnnotations: {}
+podLabels: {}
+
+podSecurityContext:
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: ["ALL"]
+  runAsNonRoot: true
+
+api:
+  port: 8000
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+  livenessProbe:
+    path: /healthz
+    initialDelaySeconds: 10
+    periodSeconds: 15
+  readinessProbe:
+    path: /readyz
+    initialDelaySeconds: 5
+    periodSeconds: 10
+
+worker:
+  replicaCount: 2
+  metricsPort: 9101
+  resources:
+    requests:
+      cpu: 200m
+      memory: 256Mi
+    limits:
+      cpu: "2"
+      memory: 1Gi
+
+config:
+  environment: production
+  logLevel: INFO
+  logFormat: json
+  dbAppRole: memorymesh_app
+  dbPoolSize: "10"
+  dbMaxOverflow: "10"
+  usageFlushIntervalSeconds: "0.5"
+  extractor: fake
+  embedder: hashing
+  classifier: off
+  llmBaseUrl: https://api.openai.com/v1
+  llmModel: gpt-4o-mini
+  queueShardCount: "8"
+  metricsEnabled: "true"
+  metricsRefreshSeconds: "5"
+  otelEnabled: "false"
+  otelExporterOtlpEndpoint: http://otel-collector:4318/v1/traces
+  otelSampleRatio: "1.0"
+  extraEnv: {}
+
+# Prefer an externally managed secret with keys SECRET_KEY and DATABASE_URL
+# (and LLM_API_KEY when using a real extractor/classifier/embedder).
+# If existingSecret is empty, values below are rendered into a Secret.
+secrets:
+  existingSecret: ""
+  secretKey: ""
+  databaseUrl: ""
+  llmApiKey: ""
+
+migrations:
+  enabled: true
+  backoffLimit: 3
+
+service:
+  type: ClusterIP
+  annotations: {}
+
+ingress:
+  enabled: false
+  className: nginx
+  annotations: {}
+  hosts:
+    - host: memorymesh.local
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 70
+
+serviceMonitor:
+  enabled: false
+  interval: 30s
+  scrapeTimeout: 10s
+  labels: {}
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+topologySpreadConstraints: []

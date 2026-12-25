@@ -1,0 +1,20 @@
+{{- if .Values.ingress.enabled }}
+MemoryMesh is exposed at:
+{{- range .Values.ingress.hosts }}
+  http{{ if $.Values.ingress.tls }}s{{ end }}://{{ .host }}/
+{{- end }}
+{{- else }}
+MemoryMesh API is available inside the cluster at:
+  http://{{ include "memorymesh.fullname" . }}-api:{{ .Values.api.port }}
+{{- end }}
+
+Admin UI: /admin/
+Health:    /healthz
+Readiness: /readyz
+Metrics:   /metrics
+
+Create the first API key against the same database and SECRET_KEY with:
+  python -m app.cli create-key --name admin --scopes read,write,admin
+
+Alerts to wire: deploy/prometheus/alerts.yml
+Runbooks: docs/16. Deployment & Operations.md

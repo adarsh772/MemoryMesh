@@ -1,0 +1,28 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "memorymesh.configMapName" . }}
+  labels:
+    {{- include "memorymesh.labels" . | nindent 4 }}
+data:
+  ENVIRONMENT: {{ .Values.config.environment | quote }}
+  LOG_LEVEL: {{ .Values.config.logLevel | quote }}
+  LOG_FORMAT: {{ .Values.config.logFormat | quote }}
+  DB_APP_ROLE: {{ .Values.config.dbAppRole | quote }}
+  DB_POOL_SIZE: {{ .Values.config.dbPoolSize | quote }}
+  DB_MAX_OVERFLOW: {{ .Values.config.dbMaxOverflow | quote }}
+  USAGE_FLUSH_INTERVAL_SECONDS: {{ .Values.config.usageFlushIntervalSeconds | quote }}
+  EXTRACTOR: {{ .Values.config.extractor | quote }}
+  EMBEDDER: {{ .Values.config.embedder | quote }}
+  CLASSIFIER: {{ .Values.config.classifier | quote }}
+  LLM_BASE_URL: {{ .Values.config.llmBaseUrl | quote }}
+  LLM_MODEL: {{ .Values.config.llmModel | quote }}
+  QUEUE_SHARD_COUNT: {{ .Values.config.queueShardCount | quote }}
+  METRICS_ENABLED: {{ .Values.config.metricsEnabled | quote }}
+  METRICS_REFRESH_SECONDS: {{ .Values.config.metricsRefreshSeconds | quote }}
+  OTEL_ENABLED: {{ .Values.config.otelEnabled | quote }}
+  OTEL_EXPORTER_OTLP_ENDPOINT: {{ .Values.config.otelExporterOtlpEndpoint | quote }}
+  OTEL_SAMPLE_RATIO: {{ .Values.config.otelSampleRatio | quote }}
+  {{- range $key, $value := .Values.config.extraEnv }}
+  {{ $key }}: {{ $value | quote }}
+  {{- end }}

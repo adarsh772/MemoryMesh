@@ -1,0 +1,15 @@
+# Prometheus scrape example for a static install. Add to prometheus.yml.
+#
+# In Kubernetes use the chart's ServiceMonitor instead, or scrape the API
+# Service at /metrics and the worker Service at its metrics port.
+
+scrape_configs:
+  - job_name: memorymesh-api
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["memorymesh.example:8000"]
+
+  - job_name: memorymesh-worker
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["memorymesh-worker.example:9101"]

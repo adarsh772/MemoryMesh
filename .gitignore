@@ -1,0 +1,28 @@
+# Secrets and local state
+.env
+.env.*
+!.env.example
+.memorymesh/
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+build/
+dist/
+*.egg-info/
+
+# Local databases
+.pgdata/
+.pgserver/
+
+# Node / admin assets
+node_modules/
+admin/dist/
+*.log
+.DS_Store

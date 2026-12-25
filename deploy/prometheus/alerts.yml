@@ -1,0 +1,123 @@
+groups:
+  - name: memorymesh-availability
+    rules:
+      - alert: MemoryMeshApiDown
+        expr: up{job="memorymesh-api"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: MemoryMesh API is not being scraped
+          description: The API target has been down for 2 minutes.
+          runbook_url: docs/16. Deployment & Operations.md#api-down
+
+      - alert: MemoryMeshWorkerDown
+        expr: up{job="memorymesh-worker"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: MemoryMesh worker is not being scraped
+          description: Writes will queue but not resolve until a worker returns.
+          runbook_url: docs/16. Deployment & Operations.md#worker-down
+
+      - alert: MemoryMeshDatabaseUnavailable
+        expr: max(memorymesh_dependency_ready{dependency="database"}) == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: MemoryMesh cannot reach PostgreSQL
+          description: The readiness probe reports the database as unavailable.
+          runbook_url: docs/16. Deployment & Operations.md#database-failure
+
+      - alert: MemoryMeshRedisUnavailable
+        expr: max(memorymesh_dependency_ready{dependency="redis"}) == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: MemoryMesh cannot reach Redis
+          description: Queued writes and rate limiting are degraded.
+          runbook_url: docs/16. Deployment & Operations.md#redis-failure
+
+  - name: memorymesh-queue
+    rules:
+      - alert: MemoryMeshQueueLagHigh
+        expr: max(memorymesh_queue_lag_messages) > 1000
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Fact queue lag is above 1,000 messages
+          description: Workers are falling behind the write rate.
+          runbook_url: docs/16. Deployment & Operations.md#queue-lag
+
+      - alert: MemoryMeshQueueLagCritical
+        expr: max(memorymesh_queue_lag_messages) > 10000
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: Fact queue lag is above 10,000 messages
+          description: The queue is not draining fast enough for the write rate.
+          runbook_url: docs/16. Deployment & Operations.md#queue-lag
+
+      - alert: MemoryMeshDeadLetters
+        expr: max(memorymesh_queue_dead_letters) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Facts are entering the dead-letter stream
+          description: Inspect the error class and fact IDs; do not log fact contents.
+          runbook_url: docs/16. Deployment & Operations.md#dead-letters
+
+  - name: memorymesh-quality
+    rules:
+      - alert: MemoryMeshReadP95Slow
+        expr: histogram_quantile(0.95, sum by (le) (rate(memorymesh_http_request_duration_seconds_bucket{route="/v1/query"}[5m]))) > 0.05
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Read p95 is above the 50 ms target
+          description: Check cache hit rate, database latency, and load-generator limits.
+          runbook_url: docs/16. Deployment & Operations.md#slow-reads
+
+      - alert: MemoryMeshHighErrorRate
+        expr: |
+          (
+            sum(rate(memorymesh_http_requests_total{status=~"5.."}[5m]))
+            /
+            clamp_min(sum(rate(memorymesh_http_requests_total[5m])), 0.001)
+          ) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: More than 5% of API requests are failing
+          description: Check API logs by request_id and readiness status before restarting.
+          runbook_url: docs/16. Deployment & Operations.md#high-error-rate
+
+  - name: memorymesh-llm-budget
+    rules:
+      - alert: MemoryMeshLLMBudgetExhausted
+        expr: increase(memorymesh_llm_budget_exhausted_total[1h]) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Ambiguous conflicts are skipping the LLM because the budget is exhausted
+          description: Decisions fall back to review/defer. Raise the budget or wait for the daily reset.
+          runbook_url: docs/16. Deployment & Operations.md#llm-budget-exhaustion
+
+      - alert: MemoryMeshLLMSpendHigh
+        expr: sum(increase(memorymesh_llm_cost_usd_total[1h])) > 5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Estimated LLM spend is above $5 in the last hour
+          description: Review token usage by kind and model; this is an estimate from configured prices.
+          runbook_url: docs/16. Deployment & Operations.md#llm-budget-exhaustion
